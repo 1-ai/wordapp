@@ -54,6 +54,24 @@
   const rng = a => encodeURIComponent(`'${SHEET}'!${a}`);
 
   // 데이터 읽기: 2행부터. 날짜는 일련번호, 불리언은 true/false
+  // '설정' 탭: A열=항목, B열=값. 여러 기기가 같은 설정(손글씨 인식 키 등)을 공유
+  const KV = '설정';
+  const kvRng = a => encodeURIComponent(`'${KV}'!${a}`);
+  async function readKV() {
+    try {
+      const j = await call('GET', `/values/${kvRng('A1:B100')}`);
+      const o = {}; (j.values || []).forEach(r => { if (r[0]) o[String(r[0]).trim()] = String(r[1] == null ? '' : r[1]).trim(); });
+      return o;
+    } catch (e) { if (e.message === 'NEEDLOGIN') throw e; return null; }   // 탭이 없으면 null
+  }
+  async function writeKV(obj) {
+    let cur = await readKV();
+    if (cur === null) { await call('POST', ':batchUpdate', { requests: [{ addSheet: { properties: { title: KV } } }] }); cur = {}; }
+    const all = Object.assign({ '항목': '값' }, cur, obj);
+    const values = Object.entries(all).map(([k, v]) => [k, v]);
+    await call('PUT', `/values/${kvRng('A1:B' + values.length)}?valueInputOption=RAW`, { values });
+  }
+
   async function readTable() {
     const j = await call('GET', `/values/${rng('A2:P')}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`);
     const values = (j.values || []).map(r => { const a = r.slice(0, 16); while (a.length < 16) a.push(''); return a; });
@@ -85,5 +103,5 @@
     await call('POST', ':batchUpdate', { requests: [fmt(1, 'DATE', 'yyyy-mm-dd'), fmt(7, 'DATE', 'yyyy-mm-dd'), fmt(11, 'DATE', 'yyyy-mm-dd'), fmt(14, 'DATE_TIME', 'yyyy-mm-dd hh:mm')] });
   }
 
-  root.Cloud = { cfgGet, cfgSet, login, handleRedirect, loggedIn, logout, readTable, writeRows, addRows, origin: () => location.origin };
+  root.Cloud = { cfgGet, cfgSet, login, handleRedirect, loggedIn, logout, readTable, writeRows, addRows, readKV, writeKV, origin: () => location.origin };
 })(self);

@@ -694,7 +694,9 @@
       <p class="muted">필기 학습에서 캔버스에 쓴 글씨를 글자로 읽어 자동 채점해요. 월 2,000회 무료(카드 등록 안 하면 넘어도 요금 없음, 인식만 멈춤). 키는 이 기기에만 저장돼요.</p>
       <label>Application key</label><input id="hw_app" value="${esc(HWR.cfg().app || '')}" autocomplete="off">
       <label>HMAC key</label><input id="hw_hmac" value="${esc(HWR.cfg().hmac || '')}" autocomplete="off">
-      <div class="row" style="margin-top:8px"><button data-act="hwtest">연결 확인</button><span class="muted" id="hwtst">이번 달 사용 ${HWR.used()} / 2000</span></div></div>
+      <div class="row" style="margin-top:8px"><button data-act="hwtest">연결 확인</button><span class="muted" id="hwtst">이번 달 사용 ${HWR.used()} / 2000</span></div>
+      ${Cloud.loggedIn() ? `<div class="row" style="margin-top:8px"><button data-act="hwsave">☁️ 구글 시트에 저장 (다른 기기 자동 적용)</button></div>
+      <p class="muted" id="hwsv">한 기기에서 저장하면 시트의 "설정" 탭에 키가 적히고, Google 로그인한 다른 기기는 동기화할 때 자동으로 가져가요. ⚠️ 시트를 "링크가 있는 모든 사용자"로 공유했다면 링크를 아는 사람도 키를 볼 수 있어요.</p>` : '<p class="muted">Google 로그인을 하면 키를 시트에 저장해 다른 기기에 자동으로 적용할 수 있어요.</p>'}</div>
       <div class="card"><h2>🔊 발음 (TTS)</h2>
       <p class="muted">미리 만들어 둔 고품질(신경망) 음성 <b id="aucnt">…</b>개가 앱에 들어 있어요. 새 단어는 노트북에서 <code>tools/gen_audio.py</code>를 다시 실행하면 추가됩니다. 없는 단어는 아래 설정으로 읽어요.</p>
       <button data-act="cacheaudio" style="margin-bottom:8px">📥 오프라인용으로 음성 전부 저장</button>
@@ -778,6 +780,19 @@
     $('#syncTxt').textContent = !Cloud.loggedIn() ? '로컬' : { busy: '동기화 중', ok: '완료', err: '오류', offline: '오프라인', local: '대기' }[state];
     const st2 = $('#st2'); if (st2) st2.textContent = syncLabel();
   }
+  // 시트 '설정' 탭의 손글씨 인식 키를 이 기기에 적용 (시트 값이 우선)
+  let kvAt = 0;
+  async function pullKeys(force) {
+    if (!force && Date.now() - kvAt < 30 * 60000) return; kvAt = Date.now();
+    const kv = await Cloud.readKV(); if (!kv) return;
+    const app = kv.myscript_app || '', hm = kv.myscript_hmac || '';
+    if (!app || !hm) return;
+    const cur = HWR.cfg();
+    if (cur.app !== app || cur.hmac !== hm) {
+      HWR.setCfg({ app, hmac: hm }); toast('구글 시트에서 손글씨 인식 키를 가져왔어요');
+      if (S.view === 'settings') viewSettings();
+    }
+  }
   let syncQ = null;
   function queueSync() { if (!Cloud.loggedIn()) return; clearTimeout(syncQ); syncQ = setTimeout(() => sync(false), 4000); }
   async function sync(manual) {
@@ -821,6 +836,7 @@
       if (add.length) await Cloud.addRows(add.map(Core.toRow), firstRow + values.length);
       S.words = m.rows; S.base = {}; S.words.forEach(w => S.base[w.id] = Core.snap(w));
       S.sync.last = Date.now(); save(); setSync('ok');
+      pullKeys(manual).catch(() => { });
       if (manual || m.changedLocal || m.removed.length) toast(`동기화 완료 (↓${m.changedLocal} ↑${upd.length + add.length}${m.removed.length ? ` · 시트에서 삭제된 ${m.removed.length}개 제거` : ''})`);
       if ((m.changedLocal || m.removed.length) && !S.study && !S.listen) render();
     } catch (e) {
@@ -874,6 +890,14 @@
       case 'erase': pad.tool = pad.tool === 'erase' ? 'pen' : 'erase'; S.study.strokes = pad.strokes.slice(); b.classList.toggle('on', pad.tool === 'erase'); document.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', pad.tool === 'pen' && x.dataset.c === pad.color)); return;
       case 'undo': pad.strokes.pop(); S.study.strokes = pad.strokes.slice(); return redraw();
       case 'pcheck': return penCheck();
+      case 'hwsave': {
+        const app = $('#hw_app').value.trim(), hm = $('#hw_hmac').value.trim(), t = $('#hwsv');
+        if (!app || !hm) return toast('두 키를 모두 입력하세요');
+        HWR.setCfg({ app, hmac: hm }); t.textContent = '시트에 저장 중…';
+        try { await Cloud.writeKV({ myscript_app: app, myscript_hmac: hm }); t.textContent = '✅ 시트 "설정" 탭에 저장했어요. 다른 기기는 다음 동기화 때 자동 적용됩니다.'; }
+        catch (er) { t.textContent = '저장 실패: ' + (er.message === 'NEEDLOGIN' ? '다시 로그인이 필요해요' : er.message); }
+        return;
+      }
       case 'hwtest': {
         HWR.setCfg({ app: $('#hw_app').value.trim(), hmac: $('#hw_hmac').value.trim() });
         const t = $('#hwtst'); t.textContent = '확인 중…';
