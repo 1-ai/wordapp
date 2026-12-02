@@ -308,7 +308,7 @@
   // 끊김 수정: 점과 점 사이를 중간점 기준 곡선으로 빈틈없이 이어 그림
   // 늘어짐 수정: 펜이 움직일 때 새로 생긴 구간만 그림(전체 다시 그리기는 실행취소·크기 변경 때만), 지연이 적은 캔버스 사용
   const COLORS = ['ink', '#d64545', '#1f6feb'];
-  const pad = { strokes: [], color: COLORS[0], width: 2.6, tool: 'pen', cur: null, pid: null, penSeen: false, cv: null, ctx: null, ro: null };
+  const pad = { strokes: [], color: COLORS[0], width: 2.6, tool: 'pen', cur: null, pid: null, penSeen: false, cv: null, ctx: null, ro: null, ver: 0, strokeErase: false, onUp: null };
   function padHtml(w) {
     const st = S.study, shown = st.rev || st.res;
     return `<div class="pad"><div class="cv" id="cv">
@@ -341,11 +341,13 @@
       cv.setPointerCapture(e.pointerId); e.preventDefault();
       const erase = pad.tool === 'erase' || (e.buttons & 32) || e.button === 5;
       pad.pid = e.pointerId;
+      if (erase && pad.strokeErase) { pad.cur = { erasing: true, p: [] }; eraseAt(e); return; }   // 인식 모드: 닿은 획을 통째로 지움
       pad.cur = { c: pad.color, w: pad.width, er: !!erase, p: [], fin: false };
       addPt(pad.cur, e); pad.strokes.push(pad.cur);
     };
     cv.onpointermove = e => {
       if (!pad.cur || e.pointerId !== pad.pid) return; e.preventDefault();
+      if (pad.cur.erasing) { eraseAt(e); return; }
       const from = pad.cur.p.length;
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
       for (const ev of (evs.length ? evs : [e])) addPt(pad.cur, ev);
@@ -353,11 +355,18 @@
     };
     const up = e => {
       if (!pad.cur || (e && e.pointerId !== pad.pid)) return;
-      pad.cur.fin = true; drawTail(pad.cur);
-      pad.cur = null; pad.pid = null; S.study.strokes = pad.strokes.slice();
+      if (!pad.cur.erasing) { pad.cur.fin = true; drawTail(pad.cur); }
+      pad.cur = null; pad.pid = null; pad.ver++; S.study.strokes = pad.strokes.slice();
+      if (pad.onUp) pad.onUp();
     };
     cv.onpointerup = up; cv.onpointercancel = up;
     cv.oncontextmenu = e => e.preventDefault();
+  }
+  function eraseAt(e) {
+    const r = pad.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const n = pad.strokes.length;
+    pad.strokes = pad.strokes.filter(s => !s.p.some(q => Math.hypot(q[0] * r.width - x, q[1] * r.height - y) < 14));
+    if (pad.strokes.length !== n) { redraw(); pad.ver++; }
   }
   function addPt(s, e) {
     const r = pad.cv.getBoundingClientRect();
@@ -368,7 +377,7 @@
       if (Math.abs(x - last[0]) * r.width < 0.4 && Math.abs(y - last[1]) * r.height < 0.4) return;   // 너무 가까운 점은 생략(떨림 방지)
       pr = last[2] * 0.6 + pr * 0.4;                                                               // 압력 급변 완화
     }
-    s.p.push([x, y, pr]);
+    s.p.push([x, y, pr, Math.round(e.timeStamp || performance.now())]);
   }
   function strokeStyle(ctx, s) {
     ctx.globalCompositeOperation = s.er ? 'destination-out' : 'source-over';
@@ -418,12 +427,12 @@
   function renderPen() {
     const st = S.study, w = curW();
     if (!w) return finishStudy();
-    const r = st.res, copy = r && r.stage === 'copy', prac = !!S.set.penPad;
+    const r = st.res, copy = r && r.stage === 'copy', rec = HWR.ready(), prac = rec || !!S.set.penPad;
     const pct = Math.round(st.known.size / st.total * 100);
     main().innerHTML = `<div class="sess">
       <div class="row fixed" style="justify-content:space-between"><button class="ghost" data-act="quit">✕ 종료</button>
         <span class="muted">마스터 ${st.known.size}/${st.total} · 남은 카드 ${st.q.length - st.i} · ❌${st.bad}</span>
-        <button class="ghost ${prac ? 'on' : ''}" data-act="penpad">📝 연습장</button></div>
+        ${rec ? '<span class="chip">✍️ 손글씨 인식</span>' : `<button class="ghost ${prac ? 'on' : ''}" data-act="penpad">📝 연습장</button>`}</div>
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div class="card flash" id="flash">
         <div class="meta"><span class="chip">${esc(w.lang)} · ${esc(w.source)}</span><button class="star" data-act="star">${w.star ? '★' : '☆'}</button></div>
@@ -433,8 +442,8 @@
           : `<div class="back" style="color:var(--bad)">❌ 정답: ${esc(w.word)}</div><div class="muted">인식된 글자: <b>${esc(r.ans)}</b> · 정답을 한 번 다시 써 보세요</div>`) : ''}
         <input id="hw" class="hwin" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" ${r && r.ok ? 'disabled' : ''}
           placeholder="${copy ? '정답을 다시 써 보세요' : '여기에 펜으로 단어를 쓰세요'}" value="${r && r.ok ? esc(r.ans || '') : ''}">
-        <div class="muted" style="font-size:.78rem">S펜으로 칸에 바로 쓰거나(필기 → 글자 변환), 키보드의 ✍️ 필기 모드로 쓰세요. 다 쓰면 자동 채점돼요.</div>
-        ${prac ? padHtml(w) : ''}
+        ${rec ? `<div class="muted" style="font-size:.78rem">아래 칸에 펜으로 쓰면 잠시 뒤 자동으로 인식·채점해요. 지우개는 닿은 획을 통째로 지워요.</div>${padHtml(w)}<div class="muted" id="hwrst"></div>`
+          : `<div class="muted" style="font-size:.78rem">S펜으로 칸에 바로 쓰거나(필기 → 글자 변환), 키보드의 ✍️ 필기 모드로 쓰세요. 다 쓰면 자동 채점돼요. (설정에서 손글씨 인식 키를 넣으면 캔버스에 쓴 글씨를 바로 인식)</div>${prac ? padHtml(w) : ''}`}
       </div>
       <div class="acts">${r && r.ok ? '<button class="pri" data-act="pnext">다음 ↵</button>'
         : `${copy ? '<button data-act="pforce">인식이 틀렸어요<br><span class="kbd">맞게 썼으면 정답 처리</span></button>' : '<button data-act="phint">💡 힌트</button>'}<button data-act="speak">🔈 듣기</button><button class="pri" data-act="pcheck">✔ 채점 ↵</button>`}</div>
@@ -450,11 +459,39 @@
       inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); penCheck(); } };
       if (matchMedia('(pointer: fine)').matches) inp.focus();        // 노트북에서만 자동 포커스(태블릿은 키보드가 가리지 않게)
     }
+    pad.strokeErase = rec; pad.onUp = null;
     if (prac) initPad();
+    if (rec && !(r && r.ok)) {
+      st.recVer = -1;
+      pad.onUp = () => { clearTimeout(st.recT); st.recT = setTimeout(() => recognizePad(st, w), 1200); };   // 펜을 뗀 뒤 1.2초 쉬면 인식
+    }
     if (r && r.ok) say(w);
   }
-  function penCheck() {
+  // 캔버스 획 → 손글씨 인식 → 입력 칸에 넣기(→ 글자 수가 차면 자동 채점)
+  async function recognizePad(st, w) {
+    if (S.study !== st || curW() !== w || st.res && st.res.ok) return false;
+    const live = pad.strokes.filter(s => !s.er && s.p && s.p.length);
+    if (!live.length || st.recVer === pad.ver) return false;
+    const r = pad.cv.getBoundingClientRect(), ver = pad.ver, el = $('#hwrst');
+    const strokes = live.map(s => ({ x: s.p.map(q => +(q[0] * r.width).toFixed(1)), y: s.p.map(q => +(q[1] * r.height).toFixed(1)), t: s.p.map(q => q[3] || 0), p: s.p.map(q => +q[2].toFixed(2)) }));
+    if (el) el.textContent = '인식 중…';
+    try {
+      const res = await HWR.recognize(strokes, w.lang, r.width, r.height, true);
+      if (S.study !== st || curW() !== w || pad.ver !== ver) return false;     // 그 사이 더 썼으면 다음 인식에 맡김
+      st.recVer = ver;
+      const inp = $('#hw'); if (!inp) return false;
+      inp.value = res.label; inp.dispatchEvent(new Event('input'));
+      if ($('#hwrst')) $('#hwrst').textContent = res.label ? `인식: ${res.label}` : '글자를 읽지 못했어요. 조금 더 크게 써 보세요';
+      return true;
+    } catch (e) {
+      if ($('#hwrst')) $('#hwrst').textContent = '인식 실패: ' + e.message;
+      return false;
+    }
+  }
+  async function penCheck() {
     const st = S.study, w = curW(); if (!w) return;
+    if (HWR.ready() && pad.strokes.some(s => !s.er) && st.recVer !== pad.ver) { clearTimeout(st.recT); if (await recognizePad(st, w)) return; }   // 인식 결과가 들어가면 입력 이벤트가 채점
+    if (S.study !== st || curW() !== w) return;
     const ans = ($('#hw') && $('#hw').value || '').trim();
     if (!ans) return toast('칸에 단어를 써 주세요');
     clearTimeout(st.tm);
@@ -653,6 +690,11 @@
       <div class="row">${Cloud.loggedIn() ? `<button class="pri" data-act="sync">지금 동기화</button><button data-act="logout">로그아웃</button>` : `<button class="pri" data-act="login">Google 로그인</button>`}</div></div>
       <div class="card"><h2>📁 엑셀 파일</h2><div class="row"><button data-act="import">불러오기 (.xlsx)</button><button data-act="export">내보내기 (.xlsx)</button></div>
       <p class="muted">새 형식(ID 열 있음)과 예전 형식(날짜·구분·단어·뜻·사전·암기여부…) 모두 불러올 수 있어요. 내보내기 파일은 서식 없이 데이터만 담깁니다.</p></div>
+      <div class="card"><h2>✍️ 손글씨 인식 (MyScript)</h2>
+      <p class="muted">필기 학습에서 캔버스에 쓴 글씨를 글자로 읽어 자동 채점해요. 월 2,000회 무료(카드 등록 안 하면 넘어도 요금 없음, 인식만 멈춤). 키는 이 기기에만 저장돼요.</p>
+      <label>Application key</label><input id="hw_app" value="${esc(HWR.cfg().app || '')}" autocomplete="off">
+      <label>HMAC key</label><input id="hw_hmac" value="${esc(HWR.cfg().hmac || '')}" autocomplete="off">
+      <div class="row" style="margin-top:8px"><button data-act="hwtest">연결 확인</button><span class="muted" id="hwtst">이번 달 사용 ${HWR.used()} / 2000</span></div></div>
       <div class="card"><h2>🔊 발음 (TTS)</h2>
       <p class="muted">미리 만들어 둔 고품질(신경망) 음성 <b id="aucnt">…</b>개가 앱에 들어 있어요. 새 단어는 노트북에서 <code>tools/gen_audio.py</code>를 다시 실행하면 추가됩니다. 없는 단어는 아래 설정으로 읽어요.</p>
       <button data-act="cacheaudio" style="margin-bottom:8px">📥 오프라인용으로 음성 전부 저장</button>
@@ -672,6 +714,8 @@
     $('#s_theme').onchange = e => { S.set.theme = e.target.value; save(); applyTheme(); };
     $('#s_fs').oninput = e => { S.set.fs = +e.target.value; applyTheme(); e.target.previousElementSibling.textContent = '글자 크기 ' + S.set.fs; save(); };
     audioIdx().then(i => { const el = $('#aucnt'); if (el) el.textContent = Object.keys(i).length; });
+    const hsv = () => HWR.setCfg({ app: $('#hw_app').value.trim(), hmac: $('#hw_hmac').value.trim() });
+    $('#hw_app').onchange = hsv; $('#hw_hmac').onchange = hsv;
     $('#s_human').onchange = e => { S.set.human = e.target.checked; save(); };
     $('#s_rate').oninput = e => { S.set.rate = +e.target.value; save(); e.target.previousElementSibling.textContent = '속도 ' + S.set.rate; };
     $$('[data-voice]').forEach(el => el.onchange = () => { S.set.voice = S.set.voice || {}; S.set.voice[el.dataset.voice] = el.value; save(); });
@@ -830,6 +874,14 @@
       case 'erase': pad.tool = pad.tool === 'erase' ? 'pen' : 'erase'; S.study.strokes = pad.strokes.slice(); b.classList.toggle('on', pad.tool === 'erase'); document.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', pad.tool === 'pen' && x.dataset.c === pad.color)); return;
       case 'undo': pad.strokes.pop(); S.study.strokes = pad.strokes.slice(); return redraw();
       case 'pcheck': return penCheck();
+      case 'hwtest': {
+        HWR.setCfg({ app: $('#hw_app').value.trim(), hmac: $('#hw_hmac').value.trim() });
+        const t = $('#hwtst'); t.textContent = '확인 중…';
+        const line = (x0, y0, x1, y1) => { const n = 12, o = { x: [], y: [], t: [], p: [] }; for (let k = 0; k <= n; k++) { o.x.push(x0 + (x1 - x0) * k / n); o.y.push(y0 + (y1 - y0) * k / n); o.t.push(1000 + k * 16); o.p.push(.6); } return o; };
+        try { const r = await HWR.recognize([line(40, 20, 40, 100), line(20, 100, 60, 100)], '영어', 200, 140, false); t.textContent = `연결 성공 (테스트 인식: "${r.label}") · 이번 달 사용 ${HWR.used()} / 2000`; }
+        catch (er) { t.textContent = '연결 실패: ' + er.message; }
+        return;
+      }
       case 'pnext': return penNext();
       case 'pforce': return penForce();
       case 'phint': { const v = $('#hw').value; S.study.hint = Math.min(curW().word.length, S.study.hint + 1); S.study.strokes = pad.strokes.slice(); renderPen(); $('#hw').value = v; $('#hw').dispatchEvent(new Event('input')); return; }
