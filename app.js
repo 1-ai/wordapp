@@ -974,7 +974,7 @@
   /* ---------- 시작 ---------- */
   (async function boot() {
     applyTheme();
-    initModes({ S, Core, touch, speakWord, speakMeaning, finishStudy, main, render, toast, markStage, nextHtml, recordBest, langCode: w => LANG_CODE[w.lang] || 'en-US' });
+    initModes({ S, Core, touch, speakWord, speakMeaning, finishStudy, main, render, toast, markStage, nextHtml, recordBest, langCode: w => LANG_CODE[w.lang] || 'en-US', stopSpeech });
     if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { if (S.view === 'settings') viewSettings(); };
     try { if (await Cloud.handleRedirect()) { go('settings'); toast('로그인 완료'); } } catch (e) { toast('로그인 실패: ' + e.message); }
     if (!$('#nav button.active')) go(S.view);

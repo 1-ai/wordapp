@@ -363,54 +363,109 @@
     }
 
     /* ---- 말하기 암기: 뜻 보고 영어로 말하기 / 영단어 보고 뜻 말하기 (음성 인식) ---- */
+    // 개선: ① 마이크를 켜기 전에 앱 소리(발음 재생)를 끄고 잠깐 기다림 → 앱 소리를 엉뚱한 말로 받아 적는 문제 방지
+    //       ② 최종 결과 없이 끝나도 들은 말(중간 결과)로 채점 → "인식했는데 취소" 방지
+    //       ③ 한두 글자 차이는 인정, 못 알아들으면 한 번은 벌점 없이 다시 말하기
     const SR = () => window.SpeechRecognition || window.webkitSpeechRecognition;
     const kn = s => String(s || '').toLowerCase().replace(/[^a-z0-9가-힣À-ɏ]/g, '');
+    function lev(a, b) {
+      if (Math.abs(a.length - b.length) > 2) return 9;
+      const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+      for (let j = 1; j <= b.length; j++) d[0][j] = j;
+      for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      return d[a.length][b.length];
+    }
+    const tol = n => (n >= 11 ? 2 : n >= 8 ? 1 : 0);         // 긴 단어만 한두 글자 인식 오차 허용 (짧은 단어는 bandana≠banana처럼 다른 단어일 수 있음)
+    const sameStem = (x, t) => [t + 's', t + 'es', t + 'ed', t + 'd', t + 'ing', t.replace(/e$/, '') + 'ing'].includes(x);   // apples·enrolled·making
     function speakJudge(w, dir, alts) {
-      if (dir === 'm2w') { const t = Core.norm(w.word); return alts.some(a => { const x = Core.norm(a); return x === t || (x.includes(t) && x.length - t.length <= 6); }); }
+      if (dir === 'm2w') {
+        const t = Core.norm(w.word);
+        return alts.some(a => {
+          const words = String(a || '').toLowerCase().replace(/^(a|an|the|to)\s+/, '').trim();
+          const x = Core.norm(words);
+          if (!x) return false;
+          if (x === t || (x.includes(t) && x.length - t.length <= 6)) return true;
+          if (sameStem(x, t) || lev(x, t) <= tol(t.length)) return true;
+          return words.split(/\s+/).some(p => { const y = Core.norm(p); return y && (y === t || sameStem(y, t) || lev(y, t) <= tol(t.length)); });
+        });
+      }
       const parts = String(w.meaning).split(/\s*[,;\/]\s*/).map(kn).filter(Boolean);
       return alts.some(a => { const x = kn(a); if (!x) return false;
-        return parts.some(p => { const stem = p.replace(/(하다|되다|이다|다)$/, ''); return x.includes(p) || (stem.length >= 2 && x.includes(stem)) || (x.length >= 2 && p.includes(x)); }); });
+        return parts.some(p => {
+          const stem = p.replace(/(하다|되다|이다|다)$/, '');
+          if (x.includes(p) || (stem.length >= 2 && x.includes(stem)) || (x.length >= 2 && p.includes(x))) return true;
+          return p.length >= 3 && lev(x.replace(/(요|이요|입니다|이에요|예요)$/, ''), p) <= 1;   // 한 글자 차이
+        }); });
     }
     function speakDraw() {
       const st = curSt(), w = st.q[st.i]; if (!w) return finishStudy();
-      if (st.sdFor !== st.i) { const sd = S.set.speakDir || 'mix'; st.sd = sd === 'mix' ? (Math.random() < .5 ? 'm2w' : 'w2m') : sd; st.sdFor = st.i; }
+      if (st.sdFor !== st.i) { const sd = S.set.speakDir || 'mix'; st.sd = sd === 'mix' ? (Math.random() < .5 ? 'm2w' : 'w2m') : sd; st.sdFor = st.i; st.tries = 0; st.retryMsg = ''; }
       const r = st.res, dir = st.sd, can = !!SR();
+      const ask = dir === 'm2w' ? `<div class="askbar en">🇺🇸 이 뜻의 <b>${esc(w.lang)} 단어</b>를 말하세요</div>` : `<div class="askbar ko">🇰🇷 이 단어의 <b>한국어 뜻</b>을 말하세요</div>`;
       main().innerHTML = `<div class="sess">${head(st, `마스터 ${st.known.size} / ${st.total} · 남은 카드 ${st.q.length - st.i} · ❌${st.bad}`, prog(st))}
         <div class="card flash">${meta(w)}
-          <span class="chip">${dir === 'm2w' ? '🎤 영어로 말하기' : '🎤 뜻 말하기'}</span>
+          ${ask}
           <div class="front">${esc(dir === 'm2w' ? w.meaning : w.word)}</div>
           ${dir === 'w2m' ? '<button class="spk" data-act="speak" aria-label="발음">🔈</button>' : ''}
           ${r ? (r.ok ? `<div class="back" style="color:var(--ok)">⭕ ${r.forced ? '정답으로 처리했어요' : '정답!'}</div>${pairHtml(w)}`
-              : `<div class="back" style="color:var(--bad)">❌ 들린 말: "${esc(r.heard || '')}"</div>${pairHtml(w)}`) : ''}
-          ${!(r && r.ok) ? (can ? `<button class="mic ${st.listening ? 'on' : ''}" data-act="skmic" aria-label="말하기">🎤</button><div class="muted" id="sktxt">${st.listening ? '듣는 중… 말해 보세요' : '마이크를 누르고 말하세요 (Space)'}</div>`
+              : `<div class="back" style="color:var(--bad)">❌ 들린 말: "${esc(r.heard || '')}"</div>${r.alts && r.alts.length > 1 ? `<div class="muted">다른 후보: ${r.alts.slice(1).map(esc).join(' / ')}</div>` : ''}${pairHtml(w)}`) : ''}
+          ${!r && st.retryMsg ? `<div class="back" style="color:var(--warn);font-size:1.1rem">${st.retryMsg}</div>` : ''}
+          ${!(r && r.ok) && !r ? (can ? `<button class="mic ${st.listening ? 'on' : ''}" data-act="skmic" aria-label="말하기">🎤</button><div class="muted" id="sktxt">${st.listening ? '듣는 중… 말해 보세요' : '마이크를 누르고 말하세요 (Space)'}</div>`
             : '<div class="muted">이 브라우저는 음성 인식을 지원하지 않아요. 안드로이드 Chrome에서 사용해 주세요.</div>') : ''}
         </div>
         <div class="acts">${r && r.ok ? '<button class="pri" data-act="sknext">다음 ↵</button>'
           : r ? '<button data-act="skforce">인식이 틀렸어요<br><span class="kbd">맞게 말했으면 정답 처리</span></button><button class="pri" data-act="sknext">다음 ↵</button>'
           : '<button class="ghost" data-act="skskip">모르겠어요</button>'}</div></div>`;
-      if (!r && dir === 'w2m' && S.set.autoSpeak) speakWord(w);
+      if (!r && !st.tries && dir === 'w2m' && S.set.autoSpeak) speakWord(w);
     }
-    function speakListen() {
+    async function speakListen() {
       const st = curSt(), w = st.q[st.i], Rec = SR(); if (!w || !Rec || st.listening) return;
-      if (st.res && st.res.ok) return;
-      const rec = new Rec(); st.rec = rec; st.listening = true; st.heard = '';
+      if (st.res) return;
+      if (ctx.stopSpeech) ctx.stopSpeech();                       // ① 발음 재생 중이면 끄고
+      st.listening = true; speakDraw();
+      await sleep(250);                                            //    스피커 소리가 마이크에 들어가지 않게 잠깐 대기
+      if (S.study !== st || st.q[st.i] !== w || !st.listening) return;
+      const rec = new Rec(); st.rec = rec; st.heardAlts = [];
       rec.lang = st.sd === 'm2w' ? ctx.langCode(w) : 'ko-KR'; rec.interimResults = true; rec.maxAlternatives = 5; rec.continuous = false;
       let done = false;
+      const finish = alts => { if (done) return; done = true; try { rec.abort(); } catch (e) { } speakResult(st, w, alts); };
       rec.onresult = e => {
-        const res = e.results[e.results.length - 1], alts = [...res].map(a => a.transcript);
-        st.heard = alts[0] || ''; const t = $('#sktxt'); if (t) t.textContent = '🗣 ' + st.heard;
-        if (res.isFinal && !done) { done = true; speakResult(st, w, alts); }
+        const res = e.results[e.results.length - 1], alts = [...res].map(a => a.transcript).filter(Boolean);
+        if (alts.length) st.heardAlts = alts;
+        const t = $('#sktxt'); if (t) t.textContent = '🗣 ' + (alts[0] || '');
+        if (res.isFinal) finish(alts);
       };
-      rec.onerror = e => { st.listening = false; const msg = { 'not-allowed': '마이크 권한을 허용해 주세요', 'no-speech': '아무 말도 들리지 않았어요. 다시 눌러 주세요', network: '인터넷 연결을 확인하세요' }[e.error] || ('음성 인식 오류: ' + e.error); if (S.study === st) { speakDraw(); toast(msg); } };
-      rec.onend = () => { if (!done && st.listening) { st.listening = false; if (S.study === st && curSt().q[st.i] === w) speakDraw(); } };
-      try { rec.start(); } catch (e) { st.listening = false; return toast('음성 인식을 시작하지 못했어요'); }
-      speakDraw();
+      rec.onerror = e => {
+        if (done) return;
+        if (st.heardAlts.length) return finish(st.heardAlts);       // ② 오류로 끝나도 들은 말이 있으면 그걸로 채점
+        if (e.error === 'aborted') return;                         //    (화면 이동 등으로 멈춘 경우는 조용히)
+        done = true; st.listening = false;
+        const msg = { 'not-allowed': '마이크 권한을 허용해 주세요', 'no-speech': '아무 말도 들리지 않았어요. 마이크를 다시 눌러 주세요', network: '인터넷 연결을 확인하세요', 'audio-capture': '마이크를 찾을 수 없어요' }[e.error] || ('음성 인식 오류: ' + e.error);
+        if (S.study === st) { speakDraw(); toast(msg); }
+      };
+      rec.onend = () => {
+        if (done) return;
+        if (st.heardAlts.length) return finish(st.heardAlts);       // ② 최종 결과 없이 끝나도 중간 결과로 채점
+        done = true; st.listening = false;
+        if (S.study === st && st.q[st.i] === w) { speakDraw(); toast('잘 안 들렸어요. 마이크를 다시 눌러 주세요'); }
+      };
+      try { rec.start(); } catch (e) { st.listening = false; speakDraw(); return toast('음성 인식을 시작하지 못했어요'); }
     }
     function speakResult(st, w, alts) {
       st.listening = false; if (S.study !== st || st.q[st.i] !== w) return;
-      const ok = speakJudge(w, st.sd, alts), first = !st.res;
-      if (ok) { if (first) { rate(w, true); st.known.add(w.id); st.ok++; } st.res = { ok: true, heard: alts[0] }; speakWord(w); }
-      else { if (first) { rate(w, false); st.bad++; st.reqAt = Math.min(st.q.length, st.i + 4); st.q.splice(st.reqAt, 0, w); } st.res = { ok: false, heard: alts[0] }; }
+      alts = (alts || []).filter(a => String(a).trim());
+      const ok = alts.length > 0 && speakJudge(w, st.sd, alts);
+      if (ok) {
+        rate(w, true); st.known.add(w.id); st.ok++; st.res = { ok: true, heard: alts[0], alts }; st.retryMsg = '';
+        speakDraw(); speakWord(w); return;
+      }
+      if (alts.length && !st.tries) {                              // ③ 첫 실패는 벌점 없이 다시 말하기
+        st.tries = 1; st.retryMsg = `🤔 "${esc(alts[0])}"(으)로 들렸어요. 한 번 더 또박또박 말해 보세요`;
+        speakDraw(); return;
+      }
+      rate(w, false); st.bad++; st.reqAt = Math.min(st.q.length, st.i + 4); st.q.splice(st.reqAt, 0, w);
+      st.res = { ok: false, heard: alts[0] || '', alts }; st.retryMsg = '';
       speakDraw();
     }
     function speakForce() {
@@ -419,7 +474,7 @@
       if (st.q[st.reqAt] === w) st.q.splice(st.reqAt, 1);
       st.res = { ok: true, forced: true, heard: st.res.heard }; speakDraw();
     }
-    function speakSkip() { const st = curSt(), w = st.q[st.i]; if (st.rec) try { st.rec.abort(); } catch (e) { } st.listening = false; speakResult(st, w, ['']); }
+    function speakSkip() { const st = curSt(), w = st.q[st.i]; if (st.rec) try { st.rec.abort(); } catch (e) { } st.listening = false; st.tries = 1; speakResult(st, w, []); }
     function speakNext() { const st = curSt(); if (st.rec) try { st.rec.abort(); } catch (e) { } st.listening = false; st.i++; st.res = null; speakDraw(); }
 
     root.Modes = { learn, learnNext, learnPrev, learnAuto, learnReveal, learnConfused, recall, recallPick, recallNext, spell, spellCheck, spellNext, slotsHtml, diffHtml, pairHtml,
