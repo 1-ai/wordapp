@@ -440,7 +440,7 @@
         <div class="meta"><span class="chip">${esc(w.lang)} · ${esc(w.source)}</span><button class="star" data-act="star">${w.star ? '★' : '☆'}</button></div>
         <div class="front">${esc(w.meaning)}</div>
         <div class="slots" id="slots"></div>
-        ${r ? (r.ok ? `<div class="back" style="color:${r.hinted ? 'var(--warn)' : 'var(--ok)'}">${r.hinted ? '💡 힌트를 써서 오답 처리 — 다시 나와요' : r.forced ? '⭕ 정답으로 처리했어요' : '⭕ 정답!'}</div>${Modes.pairHtml(w)}`
+        ${r ? (r.ok ? `<div class="back" style="color:${r.hinted || r.copied ? 'var(--warn)' : 'var(--ok)'}">${r.copied ? '✍️ 다시 쓰기 완료 — 정답은 아니에요(오답 기록), 뒤에서 다시 나와요' : r.hinted ? '💡 힌트를 써서 오답 처리 — 다시 나와요' : r.forced ? '⭕ 정답으로 처리했어요' : '⭕ 정답!'}</div>${Modes.pairHtml(w)}`
           : `<div class="back" style="color:var(--bad)">❌ 틀렸어요</div>${Modes.diffHtml(r.ans, w.word)}<div class="muted">흐릿한 정답 위에 다시 써 보세요</div>`) : ''}
         <input id="hw" class="hwin" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" ${r && r.ok ? 'disabled' : ''}
           placeholder="${copy ? '정답을 다시 써 보세요' : '여기에 펜으로 단어를 쓰세요'}" value="${r && r.ok ? esc(r.ans || '') : ''}">

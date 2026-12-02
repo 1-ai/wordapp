@@ -129,7 +129,7 @@
       const r = st.res, copy = r && r.stage === 'copy';
       main().innerHTML = `<div class="sess">${head(st, `마스터 ${st.known.size} / ${st.total} · 남은 카드 ${st.q.length - st.i}`, prog(st))}
         <div class="card flash">${meta(w)}<div class="front">${esc(w.meaning)}</div>
-        ${r && r.ok ? `<div class="back" style="color:${r.hinted ? 'var(--warn)' : 'var(--ok)'}">${r.hinted ? '💡 힌트를 써서 오답 처리 — 다시 나와요' : '⭕ 정답!'}</div>${pairHtml(w)}`
+        ${r && r.ok ? `<div class="back" style="color:${r.hinted || r.copied ? 'var(--warn)' : 'var(--ok)'}">${r.copied ? '✍️ 다시 쓰기 완료 — 정답은 아니에요(오답 기록), 뒤에서 다시 나와요' : r.hinted ? '💡 힌트를 써서 오답 처리 — 다시 나와요' : '⭕ 정답!'}</div>${pairHtml(w)}`
           : `${copy ? `<div class="back" style="color:var(--bad)">❌ 틀렸어요</div>${diffHtml(r.ans, w.word)}<div class="muted">흐릿한 정답 위에 다시 써 보세요</div>` : ''}<div class="slots" id="slots"></div>`}
         <input id="sp" autocomplete="off" autocapitalize="none" spellcheck="false" ${r && r.ok ? 'disabled' : ''} placeholder="${copy ? '정답 다시 쓰기' : esc(w.lang) + ' 철자'}" value="${r && r.ok ? esc(r.ans || '') : ''}" style="max-width:420px;text-align:center;font-size:1.4rem"></div>
         <div class="acts">${r && r.ok ? '<button class="pri" data-act="spnext">다음 ↵</button>' : `${copy ? '' : '<button data-act="sphint">💡 힌트</button>'}<button data-act="splisten">🔈 듣기</button><button class="pri" data-act="spok">확인 ↵</button>`}</div></div>`;
