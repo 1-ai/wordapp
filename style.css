@@ -118,3 +118,7 @@ dialog::backdrop{background:#0008}
 
 .setcard.sel{border:2px solid var(--pri);background:var(--chip)}
 .multibar{position:sticky;bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;padding:10px 14px;background:var(--card);border:1px solid var(--pri);border-radius:16px;box-shadow:0 4px 14px #0003}
+
+/* 필기 학습: 펜으로 쓰는 큰 입력 칸 */
+.hwin{max-width:560px;min-height:84px;font-size:2rem;text-align:center;letter-spacing:.04em;border:2px dashed var(--line);border-radius:16px;background:var(--card)}
+.hwin:focus{outline:none;border-color:var(--pri)}

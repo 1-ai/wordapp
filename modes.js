@@ -252,7 +252,7 @@
       st.tm = setTimeout(() => { if (S.study !== st) return; st.i++; crashQ(); }, ok ? 500 : 1200);
     }
 
-    root.Modes = { learn, learnNext, learnPrev, learnAuto, learnReveal, learnConfused, recall, recallPick, recallNext, spell, spellCheck, spellNext, buildTest, test, testPick, testSkip, testSub, testNext, testRetry, testMemAll, testPlay,
+    root.Modes = { learn, learnNext, learnPrev, learnAuto, learnReveal, learnConfused, recall, recallPick, recallNext, spell, spellCheck, spellNext, slotsHtml, buildTest, test, testPick, testSkip, testSub, testNext, testRetry, testMemAll, testPlay,
       matchStart, matchDraw, matchTap, crashStart, crashQ, crashHit, stopTimers, rate };
   };
 })(self);

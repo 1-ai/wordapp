@@ -1,4 +1,4 @@
-﻿/* 단어장 앱: 학습(카드/필기) · 듣기 · 단어 관리 · 통계 · 설정/동기화 */
+/* 단어장 앱: 학습(카드/필기) · 듣기 · 단어 관리 · 통계 · 설정/동기화 */
 (function () {
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -225,7 +225,7 @@
   }
   const MODES = [['learn', '📖', '암기학습', '단어·뜻을 함께 보며 외우기'], ['recall', '🃏', '리콜학습', '떠올려 보고 알아요/몰라요'], ['spell', '⌨️', '스펠학습', '뜻을 보고 철자 입력'], ['match', '🧩', '매칭게임', '단어와 뜻 짝 맞추기'], ['crash', '☄️', '크래시', '떨어지는 뜻의 단어를 빨리!'], ['test', '📝', '테스트', '객관식·주관식 시험']];
   function renderSession() {
-    const st = S.study; if (st.mode === 'pen') return renderCard();
+    const st = S.study; if (st.mode === 'pen') return renderPen();
     ({ recall: Modes.recall, learn: Modes.learn, spell: Modes.spell, test: Modes.test, match: Modes.matchDraw, crash: Modes.crashQ })[st.mode]();
   }
   function startStudy(m) {
@@ -304,70 +304,180 @@
     el.addEventListener('click', e => { if (e.target.closest('button,.pad')) return; if (!S.study.rev) reveal(); });
   }
 
-  /* ---------- 필기 패드 (펜/손가락) ---------- */
+  /* ---------- 필기 패드 (연습장) ---------- */
+  // 끊김 수정: 점과 점 사이를 중간점 기준 곡선으로 빈틈없이 이어 그림
+  // 늘어짐 수정: 펜이 움직일 때 새로 생긴 구간만 그림(전체 다시 그리기는 실행취소·크기 변경 때만), 지연이 적은 캔버스 사용
   const COLORS = ['ink', '#d64545', '#1f6feb'];
-  const pad = { strokes: [], color: COLORS[0], width: 3, tool: 'pen', cur: null, penSeen: false, cv: null, ctx: null };
+  const pad = { strokes: [], color: COLORS[0], width: 2.6, tool: 'pen', cur: null, pid: null, penSeen: false, cv: null, ctx: null, ro: null };
   function padHtml(w) {
-    const st = S.study;
+    const st = S.study, shown = st.rev || st.res;
     return `<div class="pad"><div class="cv" id="cv">
-      ${st.trace ? `<div class="ghostword">${esc(w.word)}</div>` : ''}${st.rev ? `<div class="ghostword" style="opacity:.55;color:var(--ok)">${esc(w.word)}</div>` : ''}
+      ${st.trace ? `<div class="ghostword">${esc(w.word)}</div>` : ''}${shown ? `<div class="ghostword" style="opacity:.55;color:var(--ok)">${esc(w.word)}</div>` : ''}
       <canvas id="canvas"></canvas></div>
       <div class="tools">
         ${COLORS.map(c => `<button class="sw ${pad.color === c && pad.tool === 'pen' ? 'on' : ''}" data-act="color" data-c="${c}" style="background:${c === 'ink' ? 'var(--ink)' : c}" aria-label="색"></button>`).join('')}
         <button class="${pad.tool === 'erase' ? 'on' : ''}" data-act="erase">🧽 지우개</button>
         <button data-act="undo">↩ 실행취소</button><button data-act="clear">🗑 전체</button>
         <button class="${st.trace ? 'on' : ''}" data-act="trace">따라쓰기</button>
-        <button data-act="hint">💡 힌트</button>
-        <span class="muted" id="hintTxt">${st.hint ? esc(w.word.slice(0, st.hint)) + '…' : ''}</span>
       </div></div>`;
   }
   function padSnapshot() { return pad.strokes.slice(); }
+  const inkColor = () => getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#111';
   function initPad() {
     const cv = $('#canvas'); if (!cv) return;
-    pad.cv = cv; pad.ctx = cv.getContext('2d');
-    const fit = () => { const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1; cv.width = r.width * d; cv.height = r.height * d; redraw(); };
-    fit(); new ResizeObserver(fit).observe(cv);
-    pad.strokes = S.study.strokes.slice();
-    redraw();
-    cv.onpointerdown = e => {
-      if (e.pointerType === 'pen') pad.penSeen = true;
-      if (e.pointerType === 'touch' && (S.set.penOnly && pad.penSeen)) return;      // 펜을 쓰는 중이면 손바닥 무시
-      cv.setPointerCapture(e.pointerId); e.preventDefault();
-      const erase = pad.tool === 'erase' || (e.buttons & 32) || e.button === 5;
-      pad.cur = { c: pad.color, w: pad.width, er: !!erase, p: [pt(e)] };
-      pad.strokes.push(pad.cur); redraw();
-    };
-    cv.onpointermove = e => {
-      if (!pad.cur) return; e.preventDefault();
-      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-      for (const ev of (evs.length ? evs : [e])) pad.cur.p.push(pt(ev));
+    pad.cv = cv; pad.ctx = cv.getContext('2d', { desynchronized: true }) || cv.getContext('2d');
+    if (pad.ro) pad.ro.disconnect();
+    const fit = () => {
+      const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1, W = Math.round(r.width * d), H = Math.round(r.height * d);
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
       redraw();
     };
-    const up = () => { pad.cur = null; S.study.strokes = pad.strokes.slice(); };
+    pad.strokes = S.study.strokes.slice();
+    pad.ro = new ResizeObserver(fit); pad.ro.observe(cv); fit();
+    cv.onpointerdown = e => {
+      if (e.pointerType === 'pen') pad.penSeen = true;
+      if (e.pointerType === 'touch' && S.set.penOnly && pad.penSeen) return;      // 펜을 쓰는 중이면 손바닥 무시
+      if (pad.cur) return;
+      cv.setPointerCapture(e.pointerId); e.preventDefault();
+      const erase = pad.tool === 'erase' || (e.buttons & 32) || e.button === 5;
+      pad.pid = e.pointerId;
+      pad.cur = { c: pad.color, w: pad.width, er: !!erase, p: [], fin: false };
+      addPt(pad.cur, e); pad.strokes.push(pad.cur);
+    };
+    cv.onpointermove = e => {
+      if (!pad.cur || e.pointerId !== pad.pid) return; e.preventDefault();
+      const from = pad.cur.p.length;
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      for (const ev of (evs.length ? evs : [e])) addPt(pad.cur, ev);
+      drawStroke(pad.cur, from);
+    };
+    const up = e => {
+      if (!pad.cur || (e && e.pointerId !== pad.pid)) return;
+      pad.cur.fin = true; drawTail(pad.cur);
+      pad.cur = null; pad.pid = null; S.study.strokes = pad.strokes.slice();
+    };
     cv.onpointerup = up; cv.onpointercancel = up;
     cv.oncontextmenu = e => e.preventDefault();
   }
-  function pt(e) { const r = pad.cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, e.pointerType === 'pen' ? (e.pressure || .5) : .5]; }
-  function redraw() {
-    const { cv, ctx } = pad; if (!ctx) return;
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    const d = window.devicePixelRatio || 1;
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    const ink = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#111';
-    for (const s of pad.strokes) {
-      ctx.globalCompositeOperation = s.er ? 'destination-out' : 'source-over';
-      const col = s.c === 'ink' ? ink : s.c; ctx.strokeStyle = col;
-      const P = s.p.map(([x, y, pr]) => [x * cv.width, y * cv.height, pr]);
-      if (P.length === 1) { ctx.beginPath(); ctx.fillStyle = col; ctx.arc(P[0][0], P[0][1], s.w * d, 0, 7); ctx.fill(); continue; }
-      for (let i = 1; i < P.length; i++) {
-        const a = P[i - 1], b = P[i];
-        ctx.lineWidth = (s.er ? 18 : s.w * (0.5 + 1.3 * b[2])) * d;
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]);
-        ctx.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); ctx.stroke();
+  function addPt(s, e) {
+    const r = pad.cv.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    let pr = e.pointerType === 'pen' ? (e.pressure || .5) : .5;
+    const last = s.p[s.p.length - 1];
+    if (last) {
+      if (Math.abs(x - last[0]) * r.width < 0.4 && Math.abs(y - last[1]) * r.height < 0.4) return;   // 너무 가까운 점은 생략(떨림 방지)
+      pr = last[2] * 0.6 + pr * 0.4;                                                               // 압력 급변 완화
+    }
+    s.p.push([x, y, pr]);
+  }
+  function strokeStyle(ctx, s) {
+    ctx.globalCompositeOperation = s.er ? 'destination-out' : 'source-over';
+    const col = s.c === 'ink' ? inkColor() : s.c;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  }
+  const lw = (s, a, b) => (s.er ? 22 : s.w * (0.55 + 1.1 * (a[2] + b[2]) / 2)) * (window.devicePixelRatio || 1);
+  // 새로 추가된 점(from부터)까지의 구간을 그림: 각 구간은 앞 중간점 → 뒤 중간점(조절점=가운데 점)
+  function drawStroke(s, from) {
+    const { ctx, cv } = pad; if (!ctx || s.p.length < 2) return;
+    const W = cv.width, H = cv.height, P = s.p;
+    strokeStyle(ctx, s);
+    for (let i = Math.max(1, from); i < P.length; i++) {
+      const a = P[i - 1], b = P[i];
+      ctx.lineWidth = lw(s, a, b); ctx.beginPath();
+      if (i === 1) { ctx.moveTo(a[0] * W, a[1] * H); ctx.lineTo((a[0] + b[0]) / 2 * W, (a[1] + b[1]) / 2 * H); }
+      else {
+        const z = P[i - 2];
+        ctx.moveTo((z[0] + a[0]) / 2 * W, (z[1] + a[1]) / 2 * H);
+        ctx.quadraticCurveTo(a[0] * W, a[1] * H, (a[0] + b[0]) / 2 * W, (a[1] + b[1]) / 2 * H);
       }
+      ctx.stroke();
     }
     ctx.globalCompositeOperation = 'source-over';
   }
+  // 마지막 중간점 → 끝점, 한 번 찍은 점은 동그라미
+  function drawTail(s) {
+    const { ctx, cv } = pad; if (!ctx || !s.p.length) return;
+    const W = cv.width, H = cv.height, P = s.p, d = window.devicePixelRatio || 1;
+    strokeStyle(ctx, s);
+    if (P.length === 1) { ctx.beginPath(); ctx.arc(P[0][0] * W, P[0][1] * H, (s.er ? 11 : s.w * 0.9) * d, 0, 7); ctx.fill(); }
+    else {
+      const a = P[P.length - 2], b = P[P.length - 1];
+      ctx.lineWidth = lw(s, a, b); ctx.beginPath();
+      ctx.moveTo((a[0] + b[0]) / 2 * W, (a[1] + b[1]) / 2 * H); ctx.lineTo(b[0] * W, b[1] * H); ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  function redraw() {
+    const { cv, ctx } = pad; if (!ctx) return;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    for (const s of pad.strokes) { drawStroke(s, 1); if (s.fin || s !== pad.cur) drawTail(s); }
+  }
+
+  /* ---------- 필기 학습: 펜으로 쓴 글자를 인식해서 자동 채점 ---------- */
+  // 인식은 태블릿/폰의 필기 입력(S펜 글자 입력, 키보드의 필기 모드)을 사용 → 인식된 글자를 정답과 비교
+  function renderPen() {
+    const st = S.study, w = curW();
+    if (!w) return finishStudy();
+    const r = st.res, copy = r && r.stage === 'copy', prac = !!S.set.penPad;
+    const pct = Math.round(st.known.size / st.total * 100);
+    main().innerHTML = `<div class="sess">
+      <div class="row fixed" style="justify-content:space-between"><button class="ghost" data-act="quit">✕ 종료</button>
+        <span class="muted">마스터 ${st.known.size}/${st.total} · 남은 카드 ${st.q.length - st.i} · ❌${st.bad}</span>
+        <button class="ghost ${prac ? 'on' : ''}" data-act="penpad">📝 연습장</button></div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="card flash" id="flash">
+        <div class="meta"><span class="chip">${esc(w.lang)} · ${esc(w.source)}</span><button class="star" data-act="star">${w.star ? '★' : '☆'}</button></div>
+        <div class="front">${esc(w.meaning)}</div>
+        <div class="slots" id="slots"></div>
+        ${r ? (r.ok ? `<div class="back" style="color:${r.hinted ? 'var(--warn)' : 'var(--ok)'}">${r.hinted ? '💡 힌트를 써서 오답 처리 — 다시 나와요' : r.forced ? '⭕ 정답으로 처리했어요' : '⭕ 정답!'} · ${esc(w.word)}</div>`
+          : `<div class="back" style="color:var(--bad)">❌ 정답: ${esc(w.word)}</div><div class="muted">인식된 글자: <b>${esc(r.ans)}</b> · 정답을 한 번 다시 써 보세요</div>`) : ''}
+        <input id="hw" class="hwin" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" ${r && r.ok ? 'disabled' : ''}
+          placeholder="${copy ? '정답을 다시 써 보세요' : '여기에 펜으로 단어를 쓰세요'}" value="${r && r.ok ? esc(r.ans || '') : ''}">
+        <div class="muted" style="font-size:.78rem">S펜으로 칸에 바로 쓰거나(필기 → 글자 변환), 키보드의 ✍️ 필기 모드로 쓰세요. 다 쓰면 자동 채점돼요.</div>
+        ${prac ? padHtml(w) : ''}
+      </div>
+      <div class="acts">${r && r.ok ? '<button class="pri" data-act="pnext">다음 ↵</button>'
+        : `${copy ? '<button data-act="pforce">인식이 틀렸어요<br><span class="kbd">맞게 썼으면 정답 처리</span></button>' : '<button data-act="phint">💡 힌트</button>'}<button data-act="speak">🔈 듣기</button><button class="pri" data-act="pcheck">✔ 채점 ↵</button>`}</div>
+    </div>`;
+    const inp = $('#hw'), slots = $('#slots'), h = copy ? 0 : st.hint;
+    const upd = () => { slots.innerHTML = Modes.slotsHtml(w, inp.value.trim(), h); };
+    upd();
+    if (!(r && r.ok)) {
+      inp.oninput = () => {
+        upd(); clearTimeout(st.tm);
+        if (Core.norm(inp.value).length >= Core.norm(w.word).length) st.tm = setTimeout(() => { if (S.study === st && $('#hw') === inp) penCheck(); }, 700);   // 글자 수가 차면 자동 채점
+      };
+      inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); penCheck(); } };
+      if (matchMedia('(pointer: fine)').matches) inp.focus();        // 노트북에서만 자동 포커스(태블릿은 키보드가 가리지 않게)
+    }
+    if (prac) initPad();
+    if (r && r.ok) say(w);
+  }
+  function penCheck() {
+    const st = S.study, w = curW(); if (!w) return;
+    const ans = ($('#hw') && $('#hw').value || '').trim();
+    if (!ans) return toast('칸에 단어를 써 주세요');
+    clearTimeout(st.tm);
+    const good = Core.norm(ans) === Core.norm(w.word);
+    if (st.res && st.res.stage === 'copy') {
+      if (good) return penNext();
+      toast('정답과 똑같이 다시 써 주세요'); $('#hw').value = ''; $('#hw').dispatchEvent(new Event('input')); return;
+    }
+    const requeue = () => { const at = Math.min(st.q.length, st.i + 4); st.q.splice(at, 0, w); return at; };
+    if (good && !st.hint) { Modes.rate(w, true); st.known.add(w.id); st.ok++; st.res = { ok: true, ans }; }
+    else if (good) { Modes.rate(w, false); st.bad++; requeue(); st.res = { ok: true, hinted: true, ans }; }
+    else { Modes.rate(w, false); st.bad++; st.res = { ok: false, stage: 'copy', ans, reqAt: requeue() }; }
+    st.strokes = []; renderPen();
+  }
+  // 인식이 잘못된 경우: 방금 기록한 오답을 정답으로 되돌림
+  function penForce() {
+    const st = S.study, w = curW(), r = st.res; if (!r || r.ok) return;
+    w.wrong = Math.max(0, w.wrong - 1); w.right++; touch(w);
+    st.bad = Math.max(0, st.bad - 1); st.ok++; st.known.add(w.id);
+    if (st.q[r.reqAt] === w) st.q.splice(r.reqAt, 1);
+    st.res = { ok: true, forced: true, ans: r.ans }; renderPen();
+  }
+  function penNext() { const st = S.study; clearTimeout(st.tm); st.i++; st.res = null; st.hint = 0; st.strokes = []; renderPen(); }
 
   /* ================= 듣기 ================= */
   function viewListen() {
@@ -714,11 +824,16 @@
       case 'speak': return say(curW());
       case 'star': { const w = curW(); w.star = w.star ? 0 : 1; touch(w); b.textContent = w.star ? '★' : '☆'; return; }
       case 'togglepen': { const st = S.study; st.pen = !st.pen; st.dir = st.pen ? 'm2w' : S.set.filter.dir; st.strokes = []; return renderCard(); }
-      case 'trace': { S.study.trace = !S.study.trace; S.set.penMode = S.study.trace ? 'trace' : 'recall'; save(); S.study.strokes = pad.strokes.slice(); return renderCard(); }
+      case 'trace': { const v = $('#hw') ? $('#hw').value : ''; S.study.trace = !S.study.trace; S.set.penMode = S.study.trace ? 'trace' : 'recall'; save(); S.study.strokes = pad.strokes.slice(); renderPen(); if ($('#hw') && !$('#hw').disabled) $('#hw').value = v; return; }
       case 'hint': { const st = S.study; st.hint = Math.min(curW().word.length, st.hint + 1); st.strokes = pad.strokes.slice(); $('#hintTxt').textContent = curW().word.slice(0, st.hint) + '…'; return; }
-      case 'color': pad.color = b.dataset.c; pad.tool = 'pen'; S.study.strokes = pad.strokes.slice(); return renderCard();
-      case 'erase': pad.tool = pad.tool === 'erase' ? 'pen' : 'erase'; S.study.strokes = pad.strokes.slice(); return renderCard();
+      case 'color': pad.color = b.dataset.c; pad.tool = 'pen'; S.study.strokes = pad.strokes.slice(); document.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', x.dataset.c === pad.color)); $('[data-act=erase]').classList.remove('on'); return;
+      case 'erase': pad.tool = pad.tool === 'erase' ? 'pen' : 'erase'; S.study.strokes = pad.strokes.slice(); b.classList.toggle('on', pad.tool === 'erase'); document.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', pad.tool === 'pen' && x.dataset.c === pad.color)); return;
       case 'undo': pad.strokes.pop(); S.study.strokes = pad.strokes.slice(); return redraw();
+      case 'pcheck': return penCheck();
+      case 'pnext': return penNext();
+      case 'pforce': return penForce();
+      case 'phint': { const v = $('#hw').value; S.study.hint = Math.min(curW().word.length, S.study.hint + 1); S.study.strokes = pad.strokes.slice(); renderPen(); $('#hw').value = v; $('#hw').dispatchEvent(new Event('input')); return; }
+      case 'penpad': { const v = $('#hw') ? $('#hw').value : ''; S.set.penPad = !S.set.penPad; save(); S.study.strokes = pad.strokes.slice(); renderPen(); if ($('#hw') && !$('#hw').disabled) $('#hw').value = v; return; }
       case 'clear': pad.strokes = []; S.study.strokes = []; return redraw();
       case 'lstart': return startListen();
       case 'lquit': stopListen(); return render();
@@ -748,6 +863,7 @@
     if (md === 'test' && S.study.res && e.key === 'Enter') return Modes.testNext();
     if (md === 'learn') { const rv = S.study.rev; if (e.code === 'Space' || e.key === 'ArrowRight') { e.preventDefault(); rv ? Modes.learnNext(false) : Modes.learnReveal(); } else if (e.key === 'ArrowLeft') rv ? Modes.learnConfused() : Modes.learnPrev(); return; }
     if (md === 'recall') { if (S.study.res && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); Modes.recallNext(); } else if (!S.study.res && /^[1-4]$/.test(e.key)) Modes.recallPick(+e.key - 1); return; }
+    if (md === 'pen') { if (S.study.res && S.study.res.ok && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); penNext(); } return; }
     if (md !== 'pen') return;
     if (e.code === 'Space') { e.preventDefault(); S.study.rev ? grade('yes') : reveal(); }
     else if (S.study.rev) { if (e.key === 'ArrowLeft' || e.key === '1') grade('no'); else if (e.key === 'ArrowRight' || e.key === '2') grade('yes'); else if (e.key === '3') grade('mem'); }
