@@ -6,7 +6,7 @@
   const LANG_CODE = { 영어: 'en-US', 스페인어: 'es-ES', 일본어: 'ja-JP', 중국어: 'zh-CN', 한국어: 'ko-KR', 프랑스어: 'fr-FR', 독일어: 'de-DE' };
 
   const DEF = { theme: 'auto', fs: 1, rate: 0.9, wake: true, autoSpeak: true, penOnly: true, repeat: 2, gap: 2,
-    filter: { lang: '전체', source: '전체', mode: 'unlearned', order: 'random', dir: 'w2m' }, penMode: 'recall', human: false, voice: {}, testN: 20, testType: 'mix', testSpeed: 'none' };
+    filter: { lang: '전체', source: '전체', mode: 'unlearned', order: 'random', dir: 'w2m' }, penMode: 'recall', human: false, voice: {}, testN: 20, testType: 'mix', testSpeed: 'none', hwrManual: false, hwrDelay: 1.2, hwrWarn: true, hwrWarnAt: 1800 };
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
   const S = {
     words: ld('wa_words', []), base: ld('wa_base', {}), set: Object.assign({}, DEF, ld('wa_set', {})),
@@ -444,7 +444,7 @@
           : `<div class="back" style="color:var(--bad)">❌ 틀렸어요</div>${Modes.diffHtml(r.ans, w.word)}<div class="muted">흐릿한 정답 위에 다시 써 보세요</div>`) : ''}
         <input id="hw" class="hwin" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" ${r && r.ok ? 'disabled' : ''}
           placeholder="${copy ? '정답을 다시 써 보세요' : '여기에 펜으로 단어를 쓰세요'}" value="${r && r.ok ? esc(r.ans || '') : ''}">
-        ${rec ? `<div class="muted" style="font-size:.78rem">아래 칸에 펜으로 쓰면 잠시 뒤 자동으로 인식·채점해요. 지우개는 닿은 획을 통째로 지워요.</div>${padHtml(w)}<div class="muted" id="hwrst"></div>`
+        ${rec ? `<div class="muted" style="font-size:.78rem">${S.set.hwrManual ? '아래 칸에 펜으로 다 쓰고 ✔ 채점을 누르면 인식·채점해요.' : `아래 칸에 펜으로 쓰고 ${+S.set.hwrDelay || 1.2}초 쉬면 자동으로 인식·채점해요.`} 지우개는 닿은 획을 통째로 지워요.</div>${padHtml(w)}<div class="muted" id="hwrst"></div>`
           : `<div class="muted" style="font-size:.78rem">S펜으로 칸에 바로 쓰거나(필기 → 글자 변환), 키보드의 ✍️ 필기 모드로 쓰세요. 다 쓰면 자동 채점돼요. (설정에서 손글씨 인식 키를 넣으면 캔버스에 쓴 글씨를 바로 인식)</div>${prac ? padHtml(w) : ''}`}
       </div>
       <div class="acts">${r && r.ok ? '<button class="pri" data-act="pnext">다음 ↵</button>'
@@ -465,7 +465,7 @@
     if (prac) initPad();
     if (rec && !(r && r.ok)) {
       st.recVer = -1;
-      pad.onUp = () => { clearTimeout(st.recT); st.recT = setTimeout(() => recognizePad(st, w), 1200); };   // 펜을 뗀 뒤 1.2초 쉬면 인식
+      if (!S.set.hwrManual) pad.onUp = () => { clearTimeout(st.recT); st.recT = setTimeout(() => recognizePad(st, w), (+S.set.hwrDelay || 1.2) * 1000); };   // 펜을 뗀 뒤 설정한 시간만큼 쉬면 인식
     }
     if (r && r.ok) say(w);
   }
@@ -481,6 +481,10 @@
       const res = await HWR.recognize(strokes, w.lang, r.width, r.height, true);
       if (S.study !== st || curW() !== w || pad.ver !== ver) return false;     // 그 사이 더 썼으면 다음 인식에 맡김
       st.recVer = ver;
+      if (S.set.hwrWarn !== false && HWR.used() >= (+S.set.hwrWarnAt || 1800) && S.set.hwrWarned !== new Date().toISOString().slice(0, 7)) {
+        S.set.hwrWarned = new Date().toISOString().slice(0, 7); save();
+        toast(`⚠️ 이번 달 손글씨 인식 ${HWR.used()}회 사용 (무료 2,000회). 이 기기 기준이에요`);
+      }
       const inp = $('#hw'); if (!inp) return false;
       inp.value = res.label; inp.dispatchEvent(new Event('input'));
       if ($('#hwrst')) $('#hwrst').textContent = res.label ? `인식: ${res.label}` : '글자를 읽지 못했어요. 조금 더 크게 써 보세요';
@@ -696,7 +700,12 @@
       <p class="muted">필기 학습에서 캔버스에 쓴 글씨를 글자로 읽어 자동 채점해요. 월 2,000회 무료(카드 등록 안 하면 넘어도 요금 없음, 인식만 멈춤). 키는 이 기기에만 저장돼요.</p>
       <label>Application key</label><input id="hw_app" value="${esc(HWR.cfg().app || '')}" autocomplete="off">
       <label>HMAC key</label><input id="hw_hmac" value="${esc(HWR.cfg().hmac || '')}" autocomplete="off">
-      <div class="row" style="margin-top:8px"><button data-act="hwtest">연결 확인</button><span class="muted" id="hwtst">이번 달 사용 ${HWR.used()} / 2000</span></div>
+      <div class="row" style="margin-top:8px"><button data-act="hwtest">연결 확인</button><span class="muted" id="hwtst">이번 달 사용 ${HWR.used()} / 2000 (이 기기)</span></div>
+      ${chk('s_hwm', '채점 버튼을 누를 때만 인식 (사용량 절약: 단어당 약 1회)', S.set.hwrManual)}
+      <label>자동 인식 대기 시간: 펜을 뗀 뒤 <b id="hwdv">${+S.set.hwrDelay || 1.2}</b>초 쉬면 인식 ${S.set.hwrManual ? '(위 옵션이 켜져 있으면 사용 안 함)' : ''}</label>
+      <input type="range" id="s_hwd" min="0.5" max="5" step="0.5" value="${+S.set.hwrDelay || 1.2}">
+      ${chk('s_hww', '월 사용량 경고 (한 달에 한 번 알림)', S.set.hwrWarn !== false)}
+      <label>경고 기준</label><select id="s_hwa">${[1500, 1800, 1900].map(n => `<option value="${n}" ${(+S.set.hwrWarnAt || 1800) === n ? 'selected' : ''}>${n}회 이상</option>`).join('')}</select>
       ${Cloud.loggedIn() ? `<div class="row" style="margin-top:8px"><button data-act="hwsave">☁️ 구글 시트에 저장 (다른 기기 자동 적용)</button></div>
       <p class="muted" id="hwsv">한 기기에서 저장하면 시트의 "설정" 탭에 키가 적히고, Google 로그인한 다른 기기는 동기화할 때 자동으로 가져가요. ⚠️ 시트를 "링크가 있는 모든 사용자"로 공유했다면 링크를 아는 사람도 키를 볼 수 있어요.</p>` : '<p class="muted">Google 로그인을 하면 키를 시트에 저장해 다른 기기에 자동으로 적용할 수 있어요.</p>'}</div>
       <div class="card"><h2>🔊 발음 (TTS)</h2>
@@ -720,6 +729,10 @@
     audioIdx().then(i => { const el = $('#aucnt'); if (el) el.textContent = Object.keys(i).length; });
     const hsv = () => HWR.setCfg({ app: $('#hw_app').value.trim(), hmac: $('#hw_hmac').value.trim() });
     $('#hw_app').onchange = hsv; $('#hw_hmac').onchange = hsv;
+    $('#s_hwm').onchange = e => { S.set.hwrManual = e.target.checked; save(); };
+    $('#s_hwd').oninput = e => { S.set.hwrDelay = +e.target.value; $('#hwdv').textContent = S.set.hwrDelay; save(); };
+    $('#s_hww').onchange = e => { S.set.hwrWarn = e.target.checked; save(); };
+    $('#s_hwa').onchange = e => { S.set.hwrWarnAt = +e.target.value; S.set.hwrWarned = ''; save(); };
     $('#s_human').onchange = e => { S.set.human = e.target.checked; save(); };
     $('#s_rate').oninput = e => { S.set.rate = +e.target.value; save(); e.target.previousElementSibling.textContent = '속도 ' + S.set.rate; };
     $$('[data-voice]').forEach(el => el.onchange = () => { S.set.voice = S.set.voice || {}; S.set.voice[el.dataset.voice] = el.value; save(); });
