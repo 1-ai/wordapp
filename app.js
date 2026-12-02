@@ -134,7 +134,7 @@
   /* ---- 세트(단원) 중심 학습: 세트 목록 → 구간 → 단계별 학습 ---- */
   const SPECIAL = { __wrong: '❌ 오답노트', __star: '⭐ 중요 단어', __all: '📚 전체 단어' };
   const FLOW = ['learn', 'recall', 'spell', 'test'];
-  const MN = { learn: ['📖', '암기학습'], recall: ['🃏', '리콜학습(4지선다)'], spell: ['⌨️', '스펠학습'], test: ['📝', '테스트'], match: ['🧩', '매칭게임'], crash: ['☄️', '크래시'] };
+  const MN = { learn: ['📖', '암기학습'], recall: ['🃏', '리콜학습(4지선다)'], spell: ['⌨️', '스펠학습'], test: ['📝', '테스트'], match: ['🧩', '매칭게임'], crash: ['☄️', '크래시'], speak: ['🎤', '말하기'] };
   const actv = () => S.words.filter(w => !w.deleted && w.word && w.meaning);
   const MULTI = '__multi:';
   const titleOf = key => SPECIAL[key] || (key.startsWith(MULTI) ? `🧩 합친 세트 (${key.slice(MULTI.length).split('|').length}개)` : key);
@@ -207,7 +207,7 @@
         <span class="muted">${rows}단어</span></div>
         <div class="pager">${chunks.map((c, i) => `<button class="${i === ci ? 'on' : ''}" data-act="chunk" data-i="${i}">${i + 1}${stageOf(key, i, 'test') ? '✔' : ''}</button>`).join('')}</div></div>
       <div class="card"><h2>단계별 학습 (순서대로 추천)</h2><div class="steps">${FLOW.map((m, i) => step(m, i + 1)).join('')}</div>
-        <h2 style="margin-top:12px">게임 · 필기</h2><div class="steps">${step('match', 0)}${step('crash', 0)}
+        <h2 style="margin-top:12px">게임 · 필기</h2><div class="steps">${step('speak', 0)}${step('match', 0)}${step('crash', 0)}
         <button class="step" data-act="mode" data-m="pen"><b></b><i>✍️</i><span>필기 학습 (펜)</span><em></em></button></div></div>
       <div class="card"><div class="grid2">
         <div><label>대상</label><select data-f="mode">${[['all', '구간 전체'], ['unlearned', '미암기만'], ['wrong', '자주 틀린 것'], ['star', '★ 중요'], ['done', '암기한 것(복습)']].map(([k, v]) => `<option value="${k}" ${f.mode === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
@@ -215,18 +215,20 @@
         <div><label>카드 방향</label><select data-f="dir"><option value="w2m" ${f.dir === 'w2m' ? 'selected' : ''}>단어 → 뜻</option><option value="m2w" ${f.dir === 'm2w' ? 'selected' : ''}>뜻 → 단어</option></select></div>
         <div><label>테스트</label><select id="tn">${[[10, '10문제'], [20, '20문제'], [50, '50문제'], [0, '전체']].map(([k, v]) => `<option value="${k}" ${S.set.testN === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         <div><label>테스트 속도</label><select id="ts">${[['none', '제한 없음'], ['slow', '느림 (20초)'], ['normal', '보통 (12초)'], ['fast', '빠름 (7초)'], ['vfast', '매우 빠름 (4초)']].map(([k, v]) => `<option value="${k}" ${S.set.testSpeed === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div><label>말하기 방향</label><select id="sd">${[['mix', '섞어서'], ['m2w', '뜻 → 영어로 말하기'], ['w2m', '영단어 → 뜻 말하기']].map(([k, v]) => `<option value="${k}" ${(S.set.speakDir || 'mix') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         <div><label>테스트 유형</label><select id="tt">${[['mix', '섞어서'], ['mc', '객관식'], ['sub', '주관식'], ['ls', '듣기']].map(([k, v]) => `<option value="${k}" ${S.set.testType === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div></div>
       <details class="card"><summary>이 구간 단어 보기 (${rows})</summary><div class="list">${list.map(w => `<div class="it" data-id="${esc(w.id)}" style="grid-template-columns:auto 1fr auto"><span>${w.done ? '✅' : w.wrong > w.right ? '❌' : '⬜'}</span><div data-act="edit"><div class="w">${esc(w.word)}</div><div class="m">${esc(w.meaning)}</div></div><button class="ghost" data-act="say">🔈</button></div>`).join('')}</div></details>`;
     $('#tn').onchange = e => { S.set.testN = +e.target.value; save(); };
     $('#tt').onchange = e => { S.set.testType = e.target.value; save(); };
     $('#ts').onchange = e => { S.set.testSpeed = e.target.value; save(); };
+    $('#sd').onchange = e => { S.set.speakDir = e.target.value; save(); };
     $('#chsz').onchange = e => { S.set.chunk = +e.target.value; S.chunk = 0; save(); render(); };
     bindFilters();
   }
   const MODES = [['learn', '📖', '암기학습', '단어·뜻을 함께 보며 외우기'], ['recall', '🃏', '리콜학습', '떠올려 보고 알아요/몰라요'], ['spell', '⌨️', '스펠학습', '뜻을 보고 철자 입력'], ['match', '🧩', '매칭게임', '단어와 뜻 짝 맞추기'], ['crash', '☄️', '크래시', '떨어지는 뜻의 단어를 빨리!'], ['test', '📝', '테스트', '객관식·주관식 시험']];
   function renderSession() {
     const st = S.study; if (st.mode === 'pen') return renderPen();
-    ({ recall: Modes.recall, learn: Modes.learn, spell: Modes.spell, test: Modes.test, match: Modes.matchDraw, crash: Modes.crashQ })[st.mode]();
+    ({ recall: Modes.recall, learn: Modes.learn, spell: Modes.spell, test: Modes.test, match: Modes.matchDraw, crash: Modes.crashQ, speak: Modes.speakDraw })[st.mode]();
   }
   function startStudy(m) {
     const f = S.set.filter;
@@ -438,8 +440,8 @@
         <div class="meta"><span class="chip">${esc(w.lang)} · ${esc(w.source)}</span><button class="star" data-act="star">${w.star ? '★' : '☆'}</button></div>
         <div class="front">${esc(w.meaning)}</div>
         <div class="slots" id="slots"></div>
-        ${r ? (r.ok ? `<div class="back" style="color:${r.hinted ? 'var(--warn)' : 'var(--ok)'}">${r.hinted ? '💡 힌트를 써서 오답 처리 — 다시 나와요' : r.forced ? '⭕ 정답으로 처리했어요' : '⭕ 정답!'} · ${esc(w.word)}</div>`
-          : `<div class="back" style="color:var(--bad)">❌ 정답: ${esc(w.word)}</div><div class="muted">인식된 글자: <b>${esc(r.ans)}</b> · 정답을 한 번 다시 써 보세요</div>`) : ''}
+        ${r ? (r.ok ? `<div class="back" style="color:${r.hinted ? 'var(--warn)' : 'var(--ok)'}">${r.hinted ? '💡 힌트를 써서 오답 처리 — 다시 나와요' : r.forced ? '⭕ 정답으로 처리했어요' : '⭕ 정답!'}</div>${Modes.pairHtml(w)}`
+          : `<div class="back" style="color:var(--bad)">❌ 틀렸어요</div>${Modes.diffHtml(r.ans, w.word)}<div class="muted">흐릿한 정답 위에 다시 써 보세요</div>`) : ''}
         <input id="hw" class="hwin" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" ${r && r.ok ? 'disabled' : ''}
           placeholder="${copy ? '정답을 다시 써 보세요' : '여기에 펜으로 단어를 쓰세요'}" value="${r && r.ok ? esc(r.ans || '') : ''}">
         ${rec ? `<div class="muted" style="font-size:.78rem">아래 칸에 펜으로 쓰면 잠시 뒤 자동으로 인식·채점해요. 지우개는 닿은 획을 통째로 지워요.</div>${padHtml(w)}<div class="muted" id="hwrst"></div>`
@@ -449,7 +451,7 @@
         : `${copy ? '<button data-act="pforce">인식이 틀렸어요<br><span class="kbd">맞게 썼으면 정답 처리</span></button>' : '<button data-act="phint">💡 힌트</button>'}<button data-act="speak">🔈 듣기</button><button class="pri" data-act="pcheck">✔ 채점 ↵</button>`}</div>
     </div>`;
     const inp = $('#hw'), slots = $('#slots'), h = copy ? 0 : st.hint;
-    const upd = () => { slots.innerHTML = Modes.slotsHtml(w, inp.value.trim(), h); };
+    const upd = () => { slots.innerHTML = Modes.slotsHtml(w, inp.value.trim(), h, copy); };
     upd();
     if (!(r && r.ok)) {
       inp.oninput = () => {
@@ -497,8 +499,8 @@
     clearTimeout(st.tm);
     const good = Core.norm(ans) === Core.norm(w.word);
     if (st.res && st.res.stage === 'copy') {
-      if (good) return penNext();
-      toast('정답과 똑같이 다시 써 주세요'); $('#hw').value = ''; $('#hw').dispatchEvent(new Event('input')); return;
+      if (good) { st.res = { ok: true, copied: true, ans }; st.strokes = []; return renderPen(); }   // 다시 쓰기 성공 → 단어·뜻 보여 주기
+      toast('빨간 글자를 확인하고 다시 써 주세요'); $('#hw').value = ''; $('#hw').dispatchEvent(new Event('input')); return;
     }
     const requeue = () => { const at = Math.min(st.q.length, st.i + 4); st.q.splice(at, 0, w); return at; };
     if (good && !st.hint) { Modes.rate(w, true); st.known.add(w.id); st.ok++; st.res = { ok: true, ans }; }
@@ -877,6 +879,11 @@
       case 'tnext': return Modes.testNext(); case 'tretry': return Modes.testRetry(); case 'tmem': return Modes.testMemAll();
       case 'mt': return Modes.matchTap(+b.dataset.k);
       case 'cpick': return Modes.crashHit(+b.dataset.k);
+      case 'sfx': S.set.sfx = S.set.sfx === false; save(); b.textContent = S.set.sfx === false ? '🔇' : '🔊'; return;
+      case 'skmic': return Modes.speakListen();
+      case 'sknext': return Modes.speakNext();
+      case 'skforce': return Modes.speakForce();
+      case 'skskip': return Modes.speakSkip();
       case 'cacheaudio': { const idx = await audioIdx(), fs = [...new Set(Object.values(idx))]; let n = 0; toast('저장 중… 잠시만요'); for (let i = 0; i < fs.length; i += 8) { await Promise.all(fs.slice(i, i + 8).map(f => fetch('audio/' + f).then(r => r.blob()).catch(() => 0))); n = Math.min(fs.length, i + 8); } return toast(`음성 ${n}개 저장 완료`); }
       case 'vtest': { const l = b.dataset.l; const sel = $(`[data-voice="${l}"]`); S.set.voice = S.set.voice || {}; S.set.voice[l] = sel.value; stopSpeech(); return speak({ 'en-US': 'The quick brown fox jumps over the lazy dog.', 'es-ES': 'Hola, ¿cómo estás? Vamos a estudiar.', 'ko-KR': '안녕하세요, 단어를 외워 볼까요?' }[l], l); }
       case 'reveal': return reveal();
@@ -938,6 +945,8 @@
     if (md === 'spell' && S.study.res && e.key === 'Enter') return Modes.spellNext();
     if (md === 'test' && S.study.res && e.key === 'Enter') return Modes.testNext();
     if (md === 'learn') { const rv = S.study.rev; if (e.code === 'Space' || e.key === 'ArrowRight') { e.preventDefault(); rv ? Modes.learnNext(false) : Modes.learnReveal(); } else if (e.key === 'ArrowLeft') rv ? Modes.learnConfused() : Modes.learnPrev(); return; }
+    if (md === 'speak') { if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); S.study.res && (S.study.res.ok || e.key === 'Enter') ? Modes.speakNext() : Modes.speakListen(); } return; }
+    if (md === 'crash') { if (/^[1-4]$/.test(e.key)) Modes.crashHit(+e.key - 1); return; }
     if (md === 'recall') { if (S.study.res && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); Modes.recallNext(); } else if (!S.study.res && /^[1-4]$/.test(e.key)) Modes.recallPick(+e.key - 1); return; }
     if (md === 'pen') { if (S.study.res && S.study.res.ok && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); penNext(); } return; }
     if (md !== 'pen') return;
@@ -952,7 +961,7 @@
   /* ---------- 시작 ---------- */
   (async function boot() {
     applyTheme();
-    initModes({ S, Core, touch, speakWord, speakMeaning, finishStudy, main, render, toast, markStage, nextHtml, recordBest });
+    initModes({ S, Core, touch, speakWord, speakMeaning, finishStudy, main, render, toast, markStage, nextHtml, recordBest, langCode: w => LANG_CODE[w.lang] || 'en-US' });
     if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { if (S.view === 'settings') viewSettings(); };
     try { if (await Cloud.handleRedirect()) { go('settings'); toast('로그인 완료'); } } catch (e) { toast('로그인 실패: ' + e.message); }
     if (!$('#nav button.active')) go(S.view);

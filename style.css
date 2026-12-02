@@ -122,3 +122,46 @@ dialog::backdrop{background:#0008}
 /* 필기 학습: 펜으로 쓰는 큰 입력 칸 */
 .hwin{max-width:560px;min-height:84px;font-size:2rem;text-align:center;letter-spacing:.04em;border:2px dashed var(--line);border-radius:16px;background:var(--card)}
 .hwin:focus{outline:none;border-color:var(--pri)}
+
+/* 암기학습 플래시카드 (3D 뒤집기) */
+.fcard{flex:1;min-height:300px;perspective:1200px;cursor:pointer;user-select:none;touch-action:pan-y}
+.fc-in{position:relative;width:100%;height:100%;min-height:300px;transition:transform .45s cubic-bezier(.3,.7,.3,1);transform-style:preserve-3d}
+.fcard.flipped .fc-in{transform:rotateY(180deg)}
+.fc-face{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:18px;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.fc-back{transform:rotateY(180deg);background:linear-gradient(var(--card),var(--chip))}
+.fc-face .meta{position:absolute;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center}
+.fc-front .front{font-size:clamp(2rem,7vw,3.4rem);font-weight:800}
+.fc-word{font-size:1.3rem;font-weight:700;color:var(--mute)}
+/* 스펠·필기: 철자 비교 / 흐릿한 정답 / 단어+뜻 */
+.diff{display:flex;flex-direction:column;gap:4px;font-size:1.35rem;letter-spacing:.06em;align-items:center}
+.diff .dw{font-weight:700}.d-bad{color:var(--bad)}s.d-bad{text-decoration:line-through}.d-fix{color:var(--bad);text-decoration:underline}
+.sl.gh{color:var(--mute);opacity:.35}.sl.x{color:var(--bad);border-color:var(--bad)}
+.pairshow{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 22px;border-radius:14px;background:var(--chip)}
+.pairshow b{font-size:clamp(1.6rem,5vw,2.4rem)}.pairshow span{font-size:1.2rem;color:var(--pri);font-weight:700}
+/* 매칭: 짝 맞추기 카드 */
+.mem{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:1;align-content:center}
+@media(min-width:700px){.mem{grid-template-columns:repeat(4,1fr)}}
+.mc{min-height:88px;border-radius:14px;padding:6px;font-size:1rem;font-weight:700;word-break:break-word;border:2px solid var(--line);background:var(--card)}
+.mc.down{background:linear-gradient(135deg,var(--pri),#7a4cff);color:#fff;font-size:1.6rem;border-color:transparent}
+.mc.up{border-color:var(--pri)}.mc.km.up .mc-face{color:var(--pri)}
+.mc.done{border-color:var(--ok);background:#e6f6ec;color:#1a7a43}
+.mc.wrong{border-color:var(--bad);animation:sh .3s}
+.mc.anim{animation:flipin .3s ease-out}
+.mc.empty{min-height:88px;border-radius:14px;border:2px dashed var(--line);opacity:.4}
+/* 크래시: 레벨 배경, 터짐·흔들림·점수 표시 */
+.crash.lv2{background:linear-gradient(#1b2a4a,#2b3f6b)}.crash.lv3{background:linear-gradient(#2a1b4a,#4b2b6b)}.crash.lv4{background:linear-gradient(#4a1b2a,#6b2b3f)}.crash.lv5,.crash.lv6{background:linear-gradient(#0b0b16,#3a0b1e)}
+.fall.w2m{background:#7a4cff}
+.fall.boom{animation:boom .45s ease-out forwards}
+.fall.miss{background:var(--bad)}
+@keyframes boom{to{transform:translate(-50%,var(--y,0)) scale(1.8);opacity:0;filter:blur(2px)}}
+.crash.shake{animation:sh .35s}
+.pop{position:absolute;left:50%;transform:translateX(-50%);font-weight:900;font-size:1.4rem;pointer-events:none;animation:popup .9s ease-out forwards;white-space:nowrap;text-shadow:0 2px 6px #0006}
+.pop.good{color:#ffd54a}.pop.combo{color:#ff8a3d;margin-top:30px}.pop.level{color:#7cf;font-size:1.8rem;margin-top:60px}.pop.life{color:#ff5a7a;margin-top:30px}.pop.bad{color:#ff5a5a}
+@keyframes popup{from{opacity:1;translate:0 0}to{opacity:0;translate:0 -60px}}
+.sfxbtn{position:absolute;top:6px;right:6px;z-index:2}
+/* 말하기 */
+.mic{width:92px;height:92px;border-radius:50%;font-size:2.4rem;padding:0;background:var(--pri);color:#fff}
+.mic.on{background:var(--bad);animation:pulse 1s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #d6454588}100%{box-shadow:0 0 0 22px #d6454500}}
+.fc-back .back{font-size:clamp(1.9rem,6vw,3rem);font-weight:800;color:var(--pri);word-break:break-word}
+.fc-back .memo{font-size:.95rem;color:var(--mute)}
